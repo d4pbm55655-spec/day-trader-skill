@@ -21,6 +21,9 @@ an order on its own. Paper trading is the default.
 > [github.com/Jakeschincariol/trader-skill](https://github.com/Jakeschincariol/trader-skill).
 > This repo is its day-trading sequel: the Trader skill v2.
 
+> **En français :** les 11 skills traduits et le guide d'installation sont dans
+> [`fr/`](fr/README.md).
+
 ## Install
 
 Paste this into Claude:
@@ -210,6 +213,7 @@ trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
+fr/                 the 11 SKILL.md in French + install guide
 tests/              unittest suite + offline fixtures
 ```
 
