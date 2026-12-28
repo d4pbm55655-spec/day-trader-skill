@@ -173,7 +173,9 @@ variables, never in the chat.
 **The Time Machine is a simulation, not a prediction.** It is built from the
 stock's own last 60 days of 5-minute bars. The future can do things those 60
 days never did: an earnings report, a halt, a headline. Treat its odds as a
-reality check, never as a promise.
+reality check, never as a promise. Its numbers are before trading costs unless
+you pass yours (`--fee-per-order`, `--fee-pct`, `--spread-pct`,
+`--slippage-pct`, `--gap-fills`).
 
 **A stop is a plan, not a guarantee.** In a fast market or across a gap, a
 stop order can fill well past its price. The max loss shown is the loss at

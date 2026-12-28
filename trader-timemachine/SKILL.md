@@ -43,6 +43,10 @@ Other flags: `--replays N`, `--seed N` (default 19), `--window N` (default 2
 bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
 `--now "2026-10-19 10:15"` (New York time) to pin the clock.
 
+Costs, all 0 unless you set them: `--fee-per-order X` with `--shares N`,
+`--fee-pct X`, `--spread-pct X`, `--slippage-pct X`, `--gap-fills`. See
+"Trading costs" below.
+
 ## What it reads and writes
 
 | file | what |
@@ -67,7 +71,7 @@ bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
    first or above the entry at `--until`.
    R is +1 at a 1R target, -1 at the stop, and otherwise the distance from
    the entry at `--until` divided by the risk. A gap through the stop still
-   counts as -1R here. A real fill can be worse.
+   counts as -1R here. A real fill can be worse (`--gap-fills` counts it).
 4. **The history.** The plan's own rule (the same opening range, stop rule
    and target R) runs again on every one of those past sessions. That is
    what really happened, not a simulation.
@@ -84,6 +88,23 @@ bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
    replays hit neither (the price at `--until` decides those), and the
    average R when its sign goes against the lean. Those can only point the
    other way because of the replays that hit neither.
+
+**Trading costs.** Without a cost flag, every number is before costs, and the
+report says so. With them, the draws and the four odds stay the same and an
+"After costs" block shows what is left:
+
+| flag | what it counts |
+| --- | --- |
+| `--fee-per-order 1 --shares 8` | a flat fee on each of the two orders, in the stock's currency, spread over the shares |
+| `--fee-pct 0.1` | a fee or a transaction tax, 0.1 % of the amount, on each order |
+| `--spread-pct 0.05` | the full bid-ask spread; a market order pays half of it |
+| `--slippage-pct 0.02` | how much worse a market order fills |
+| `--gap-fills` | a bar that opens beyond the stop fills at that open, not at the stop |
+
+The entry, the stop and the exit at `--until` are market orders. The target is
+a limit order: it pays the fees but no spread or slippage. The verdict then
+uses the break-even after costs. The percentages are the same for every bar:
+real spreads are wider at the open and in fast markets.
 
 **The seed.** The draws come from Python's `random.Random(seed)`, seed 19 by
 default. Same plan, same data, same seed: the same numbers, on any machine.
@@ -102,9 +123,13 @@ grid). A live in-progress bar is never used.
    is none, run that first, or pass the plan as flags.
 2. Run `timemachine.py run --write`. Add `--until 15:55` when the plan has a
    flat-by time, so "neither" means still open at the time you would get out.
+   Add the user's own costs when they are known: ask for the broker's fee per
+   order and any transaction tax, never guess them. A spread or a slippage you
+   picked yourself is an assumption: say so.
 3. Tell the user, in this order: the four odds, the median and the 5 to 95
    range of the price at the close, the average R, the history line, then the
-   verdict line and any line under it exactly as printed. Say the seed.
+   after-costs block (or that no costs were counted), then the verdict line
+   and any line under it exactly as printed. Say the seed.
 4. If the verdict is a coin flip or close to break-even, say so plainly. Do
    not dress it up. If the history and the replays disagree, say that too.
 5. Say once that this is built from the last 60 days and is not a prediction.

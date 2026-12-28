@@ -11,6 +11,8 @@ session in the data.
     python3 timemachine.py run --seed 7 --replays 20000 --json
     python3 timemachine.py run --symbol TSLA --date 2026-10-19 --entry 364.18 \\
         --stop 358.32 --target 370.04 --entry-time "10:15 AM"
+    python3 timemachine.py run --fee-per-order 1 --shares 8 --fee-pct 0.1 \\
+        --spread-pct 0.05 --slippage-pct 0.02 --gap-fills   # count your trading costs
     python3 timemachine.py chart                        # ASCII fan chart of the replays
     python3 timemachine.py chart --from trader/timemachine.json
 
@@ -31,7 +33,7 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
      "green" = target first, or above the entry at --until (below for a sell).
      R = the target's R at the target, -1 at the stop, otherwise
      (price at --until - entry) / risk. A gap through the stop still counts
-     -1R here; a real fill can be worse.
+     -1R here; a real fill can be worse (--gap-fills counts it, see Costs).
   5. The price at --until: median and the 5th to 95th percentile of all
      replays (pct(a, q) = sorted a at index int(q * n)). The fan chart uses a
      second run of 2,000 paths with the same seed. The histogram has 24 bins
@@ -39,6 +41,22 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
   6. History: the plan's own rule (an opening-range breakout with the same
      opening range, stop rule and target R) re-run on every one of those past
      full sessions, first close beyond the range = entry, same stop-first rule.
+
+Costs (all 0 by default, and then nothing below changes a number):
+  --fee-per-order X   a flat fee on each order, in the stock's currency, twice a
+                      trade; needs --shares to spread it over the position
+  --fee-pct X         a fee or tax in percent of the amount, on each order
+  --spread-pct X      the full bid-ask spread in percent of the price
+  --slippage-pct X    how much worse a market order fills, in percent
+  --gap-fills         a bar that opens beyond the stop fills at that open
+The bars, the draws and the stop and target levels stay the same, so the four
+odds do not move: only what a trade brings in does. Market orders (the entry,
+the stop, the exit at --until) pay half the spread plus the slippage. The
+target is a limit order: it fills at its price, and pays the fees only. Net R =
+(what is left a share after fills and fees) / the plan's risk a share, so a
+stop costs more than -1R and a 1R target brings less than +1R. With costs the
+verdict compares with the net break-even, loss / (win + loss), where win and
+loss are the average net R of a target and of a stop.
 
 The verdict line looks at the replays that hit one side (target or stop) and
 compares the target's share of them, target / (target + stop), with the share
@@ -330,6 +348,49 @@ def full_sessions(days, before):
     return full, short
 
 
+# ---------------------------------------------------------------- costs
+
+MAX_COST_PCT = 10.0
+
+
+def make_costs(fee_per_order=0.0, shares=None, fee_pct=0.0, spread_pct=0.0, slippage_pct=0.0, gap_fills=False):
+    """The cost settings, checked. None when every one of them is off."""
+    for flag, v in (("--fee-per-order", fee_per_order), ("--fee-pct", fee_pct), ("--spread-pct", spread_pct),
+                    ("--slippage-pct", slippage_pct)):
+        if not (math.isfinite(v) and v >= 0):
+            raise TMError("%s must be 0 or more, got %s" % (flag, v))
+        if flag.endswith("-pct") and v > MAX_COST_PCT:
+            raise TMError("%s is in percent (0.1 means 0.1 %%) and stops at %g, got %g" % (flag, MAX_COST_PCT, v))
+    if shares is not None and not (math.isfinite(shares) and shares > 0):
+        raise TMError("--shares must be more than 0, got %s" % shares)
+    if fee_per_order and shares is None:
+        raise TMError("--fee-per-order also needs --shares: a flat fee weighs more on a small position")
+    if not (fee_per_order or fee_pct or spread_pct or slippage_pct or gap_fills):
+        return None
+    return {"fee_per_order": fee_per_order, "shares": shares, "fee_pct": fee_pct, "spread_pct": spread_pct,
+            "slippage_pct": slippage_pct, "gap_fills": bool(gap_fills)}
+
+
+def net_r(costs, entry, exit_price, risk, long, limit_exit):
+    """R after costs. Market fills are worse by half the spread plus the slippage; a
+    limit exit (the target) fills at its price. Fees are paid on both orders."""
+    worse = (costs["spread_pct"] / 2 + costs["slippage_pct"]) / 100.0
+    sign = 1 if long else -1
+    fill_in = entry * (1 + sign * worse)
+    fill_out = exit_price if limit_exit else exit_price * (1 - sign * worse)
+    fees = (fill_in + fill_out) * costs["fee_pct"] / 100.0
+    if costs["fee_per_order"]:
+        fees += 2 * costs["fee_per_order"] / costs["shares"]
+    return (sign * (fill_out - fill_in) - fees) / risk
+
+
+def stop_fill(costs, stop, bar_open, long):
+    """The price the stop triggers at: the stop, or with gap_fills the bar's open when it is already beyond."""
+    if not costs["gap_fills"]:
+        return stop
+    return min(stop, bar_open) if long else max(stop, bar_open)
+
+
 # ---------------------------------------------------------------- the simulation (sim.py)
 
 def build_pool(sessions):
@@ -346,8 +407,10 @@ def pct(a, q):
     return a[min(len(a) - 1, int(q * len(a)))]
 
 
-def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy"):
-    """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py."""
+def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy",
+             costs=None):
+    """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py.
+    Costs never touch the draws: they only add the "net" block."""
     long = side == "buy"
     risk = (entry - stop) if long else (stop - entry)
     r_target = round(((target - entry) if long else (entry - target)) / risk, 4)
@@ -357,10 +420,11 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
 
     rng = random.Random(seed)
     choice = rng.choice
-    outcomes, closes, paths = [], [], []
+    outcomes, closes, paths, stop_opens = [], [], [], []
     for n in range(replays):
         p = entry
         outcome = None
+        stop_open = None
         keep = n < SAMPLE_PATHS
         path = [entry]
         for i in range(k + 1, last + 1):
@@ -377,11 +441,14 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
                         outcome = "stop"
                     elif lo <= target:
                         outcome = "target"
+                if outcome == "stop":
+                    stop_open = p * o
             p = cl
             if keep:
                 path.append(round(p, 2))
         outcomes.append(outcome or "close")
         closes.append(p)
+        stop_opens.append(stop_open)
         if keep:
             paths.append(path)
     cnt = {x: outcomes.count(x) for x in ("target", "stop", "close")}
@@ -389,6 +456,16 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
                 if o == "target" or (o == "close" and (p > entry if long else p < entry)))
     Rs = [r_target if o == "target" else -1.0 if o == "stop" else ((p - entry) if long else (entry - p)) / risk
           for o, p in zip(outcomes, closes)]
+    net = None
+    if costs:
+        win = net_r(costs, entry, target, risk, long, True)
+        nets = [win if o == "target" else
+                net_r(costs, entry, stop_fill(costs, stop, so, long) if o == "stop" else p, risk, long, False)
+                for o, p, so in zip(outcomes, closes, stop_opens)]
+        stopped = [x for o, x in zip(outcomes, nets) if o == "stop"]
+        loss = -statistics.mean(stopped) if stopped else -net_r(costs, entry, stop, risk, long, False)
+        net = {"avg_R": round(statistics.mean(nets), 3), "p_green": round(sum(x > 0 for x in nets) / replays, 4),
+               "r_at_target": round(win, 4), "r_at_stop": round(-loss, 4), "break_even": round(loss / (win + loss), 4)}
     srt = sorted(closes)
     # percentile bands per bar for the fan chart: a second run of 2,000 paths, same seed
     rng = random.Random(seed)
@@ -413,7 +490,7 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
         b = int((c - lo_) / W) if W > 0 else 0
         if 0 <= b < HIST_BINS:
             bins[b] += 1
-    return {
+    out = {
         "replays": replays, "seed": seed, "window": window, "bars_left": last - k,
         "p_target": round(cnt["target"] / replays, 4), "p_stop": round(cnt["stop"] / replays, 4),
         "p_neither": round(cnt["close"] / replays, 4), "p_green": round(green / replays, 4),
@@ -422,6 +499,9 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
         "r_at_target": r_target, "band_paths": BAND_PATHS, "bands": bands, "sample_paths": paths,
         "hist": {"lo": round(lo_, 2), "hi": round(hi_, 2), "bins": bins},
     }
+    if net:
+        out["net"] = net
+    return out
 
 
 # ---------------------------------------------------------------- stop rules and the history replay
@@ -448,7 +528,7 @@ def rule_stop(rule, oh, ol, entry, long):
     return cents_away(entry * (1 - frac) if long else entry * (1 + frac), long)
 
 
-def history_replay(sessions, rule, last, side="buy"):
+def history_replay(sessions, rule, last, side="buy", costs=None):
     """The plan's rule on every past full session: entry = the first bar after the
     opening range to close beyond it (up to the --until bar), then stop first, then
     target, bar by bar, else the close at --until."""
@@ -467,19 +547,24 @@ def history_replay(sessions, rule, last, side="buy"):
             continue
         t = round(e + rule["target_r"] * risk, 2) if long else round(e - rule["target_r"] * risk, 2)
         oc = None
+        out = D[last]["c"]
         for b in D[kk + 1:last + 1]:
             if (b["l"] <= s) if long else (b["h"] >= s):
                 oc = "stop"
+                out = stop_fill(costs, s, b["o"], long) if costs else s
                 break
             if (b["h"] >= t) if long else (b["l"] <= t):
                 oc = "target"
+                out = t
                 break
         cl = D[last]["c"]
         R = ((t - e) if long else (e - t)) / risk if oc == "target" else -1.0 if oc == "stop" else \
             ((cl - e) if long else (e - cl)) / risk
         trades.append({"date": d, "time": clock12(OPEN_MIN + 5 * (kk + 1)), "entry": e, "stop": s, "target": t,
                        "outcome": oc or "close", "R": round(R, 2)})
-    return {
+        if costs:
+            trades[-1]["R_net"] = round(net_r(costs, e, out, risk, long, oc == "target"), 2)
+    doc = {
         "sessions": len(sessions), "triggered": len(trades),
         "target": sum(1 for x in trades if x["outcome"] == "target"),
         "stop": sum(1 for x in trades if x["outcome"] == "stop"),
@@ -488,6 +573,10 @@ def history_replay(sessions, rule, last, side="buy"):
         "avg_R": round(statistics.mean(x["R"] for x in trades), 3) if trades else None,
         "rule": rule, "trades": trades,
     }
+    if costs:
+        doc["net"] = {"green": sum(1 for x in trades if x["R_net"] > 0),
+                      "avg_R": round(statistics.mean(x["R_net"] for x in trades), 3) if trades else None}
+    return doc
 
 
 # ---------------------------------------------------------------- the plan
@@ -630,12 +719,15 @@ def _until12(mc):
 
 def lean(mc):
     """(gap, share, break_even): the target's share of the replays that hit one side,
-    minus the share that breaks even at the target's R. None when nothing hit a side."""
+    minus the share that breaks even at the target's R (after costs, when there are
+    any). None when nothing hit a side."""
     pt, ps = mc["p_target"], mc["p_stop"]
     if pt + ps <= 0:
         return None
     r = mc.get("r_at_target") or 1.0
     share, even = pt / (pt + ps), 1.0 / (1.0 + r)
+    if mc.get("net"):
+        even = mc["net"]["break_even"]
     return share - even, share, even
 
 
@@ -647,8 +739,11 @@ def verdict(mc):
         return "No replay reached the target or the stop by %s: the price at %s decides every one." % (
             _until12(mc), _until12(mc))
     d, share, even = lv
+    if mc.get("net") and mc["net"]["r_at_target"] <= 0:
+        return ("The costs are bigger than the target: a trade that reaches it still ends at %+.2fR after costs."
+                % mc["net"]["r_at_target"])
     r = mc.get("r_at_target") or 1.0
-    one_r = abs(r - 1.0) < 0.005
+    one_r = abs(r - 1.0) < 0.005 and not mc.get("net")
     if abs(d) < COIN_FLIP:
         head = "Close to a coin flip" if one_r else "Close to break-even"
     elif abs(d) < STRONG:
@@ -658,6 +753,9 @@ def verdict(mc):
     odds = "target first %.1f %% vs stop first %.1f %%" % (100 * pt, 100 * ps)
     if one_r:
         return "%s: %s." % (head, odds)
+    if mc.get("net"):
+        return ("%s: after costs the target has to come first in %.0f %% of the replays that hit one side; "
+                "it did in %.0f %% (%s)." % (head, 100 * even, 100 * share, odds))
     return ("%s: at %gR the target has to come first in %.0f %% of the replays that hit one side; "
             "it did in %.0f %% (%s)." % (head, round(r, 2), 100 * even, 100 * share, odds))
 
@@ -670,13 +768,16 @@ def verdict_notes(mc):
         notes.append("%.1f %% of the replays hit neither by %s; the price at %s decides those."
                      % (100 * pn, _until12(mc), _until12(mc)))
     lv = lean(mc)
-    avg = mc.get("avg_R")
+    net = mc.get("net")
+    avg = net["avg_R"] if net else mc.get("avg_R")
     if lv and abs(lv[0]) >= COIN_FLIP and avg is not None and avg != 0 and (avg > 0) != (lv[0] > 0):
-        notes.append("Average R is %+.3f all the same: the replays that hit neither pull it the other way." % avg)
+        notes.append("Average R%s is %+.3f all the same: the replays that hit neither pull it the other way."
+                     % (" after costs" if net else "", avg))
     return notes
 
 
-def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo"):
+def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo",
+                 costs=None):
     """Chart JSON text + a normalized plan -> the timemachine.json document."""
     if not 1 <= replays <= 1000000:
         raise TMError("--replays must be between 1 and 1,000,000")
@@ -721,7 +822,8 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         raise TMError("only %d full session(s) of %s before %s in the data; the time machine needs at least %d"
                       % (len(sessions), sym, plan["date"], MIN_SESSIONS))
     pool = build_pool(sessions)
-    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"])
+    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
+                  costs)
     mc = dict(mc, until=clock24(until_min), pool_sessions=len(sessions), pool_from=sessions[0][0],
               pool_to=sessions[-1][0],
               band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
@@ -729,7 +831,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
-        history = history_replay(sessions, rule, last, plan["side"])
+        history = history_replay(sessions, rule, last, plan["side"], costs)
     else:
         history = {"sessions": len(sessions), "triggered": 0, "rule": None, "trades": [],
                    "note": "skipped: the history replay knows the opening-range breakout (orb) only, "
@@ -743,6 +845,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
                  "last_bar": "%s %s ET" % (last_bar["date"], last_bar["start"]),
                  "dropped": dropped, "short_sessions_left_out": short},
         "plan": plan_out,
+        "costs": costs,
         "mc": mc,
         "history": history,
         "verdict": verdict(mc),
@@ -757,6 +860,33 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
 
 def pc(x):
     return "%.1f %%" % (100.0 * x)
+
+
+def cost_lines(doc):
+    """The after-costs block of the report, or one line saying that no cost is counted."""
+    c, m, h = doc.get("costs"), doc["mc"], doc["history"]
+    if not c:
+        return ["No trading costs counted: add yours with --fee-per-order, --fee-pct, --spread-pct, "
+                "--slippage-pct, --gap-fills."]
+    parts = []
+    if c["fee_per_order"]:
+        parts.append("%g an order on %g shares" % (c["fee_per_order"], c["shares"]))
+    if c["fee_pct"]:
+        parts.append("%g %% of the amount an order" % c["fee_pct"])
+    if c["spread_pct"]:
+        parts.append("%g %% spread" % c["spread_pct"])
+    if c["slippage_pct"]:
+        parts.append("%g %% slippage" % c["slippage_pct"])
+    if c["gap_fills"]:
+        parts.append("gaps fill beyond the stop")
+    n = m["net"]
+    out = ["After costs (%s):" % ", ".join(parts),
+           "  Average R: %+.3f, instead of %+.3f. Green: %s, instead of %s."
+           % (n["avg_R"], m["avg_R"], pc(n["p_green"]), pc(m["p_green"])),
+           "  The target brings %+.2fR, the stop costs %+.2fR on average." % (n["r_at_target"], n["r_at_stop"])]
+    if h.get("triggered"):
+        out.append("  History: average R %+.3f, instead of %+.3f." % (h["net"]["avg_R"], h["avg_R"]))
+    return out
 
 
 def report(doc):
@@ -800,6 +930,7 @@ def report(doc):
             lines.append("History: the same rule never fired in those %d sessions." % h["sessions"])
     else:
         lines.append("History: " + h.get("note", "skipped."))
+    lines += [""] + cost_lines(doc)
     lines += ["", doc["verdict"]] + list(doc.get("verdict_notes") or []) + [""]
     for w in doc.get("warnings") or []:
         lines.append("Note: " + w + ".")
@@ -869,12 +1000,13 @@ def _write(path, doc):
 
 def compute(a):
     now = parse_now(a.now)
+    costs = make_costs(a.fee_per_order, a.shares, a.fee_pct, a.spread_pct, a.slippage_pct, a.gap_fills)
     plan = load_plan(a, now)
     if a.offline:
         text, source = read_offline(a.offline, plan["symbol"]), "offline"
     else:
         text, source = fetch_chart(plan["symbol"]), "yahoo"
-    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source)
+    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, costs)
 
 
 def cmd_run(a):
@@ -929,6 +1061,16 @@ def main(argv=None):
         p.add_argument("--seed", type=int, default=19)
         p.add_argument("--window", type=int, default=2, help="draw from the same time of day +- this many bars")
         p.add_argument("--until", help="end each replay at this time (default 16:00, the close)")
+        p.add_argument("--fee-per-order", type=float, default=0.0, metavar="X",
+                       help="flat fee on each order, in the stock's currency (needs --shares)")
+        p.add_argument("--shares", type=float, help="position size, to spread the flat fee over")
+        p.add_argument("--fee-pct", type=float, default=0.0, metavar="X",
+                       help="fee or tax on each order, in percent of the amount (0.1 = 0.1 %%)")
+        p.add_argument("--spread-pct", type=float, default=0.0, metavar="X",
+                       help="full bid-ask spread, in percent of the price; market orders pay half")
+        p.add_argument("--slippage-pct", type=float, default=0.0, metavar="X",
+                       help="how much worse a market order fills, in percent")
+        p.add_argument("--gap-fills", action="store_true", help="fill at the open when a bar opens beyond the stop")
         p.add_argument("--offline", metavar="FILE", help="a saved Yahoo chart JSON (.json or .json.gz), no network")
         p.add_argument("--now", help='pretend it is this time ("2026-10-19 10:15" New York, or ISO with Z)')
 
