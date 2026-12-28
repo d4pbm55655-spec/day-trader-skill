@@ -445,6 +445,116 @@ class Plans(unittest.TestCase):
         self.assertIn(doc["verdict"] + "\n" + doc["verdict_notes"][0] + "\n" + doc["verdict_notes"][1], text)
 
 
+class Costs(unittest.TestCase):
+    def test_no_costs_changes_nothing(self):
+        self.assertIsNone(tm.make_costs())
+        doc = machine(replays=300)
+        self.assertIsNone(doc["costs"])
+        self.assertNotIn("net", doc["mc"])
+        self.assertNotIn("net", doc["history"])
+        self.assertNotIn("R_net", doc["history"]["trades"][0])
+        self.assertIn("No trading costs counted", "\n".join(tm.report(doc)))
+
+    def test_net_r_by_hand(self):
+        # entry 100, stop 98, target 102: risk 2
+        c = tm.make_costs(fee_per_order=1, shares=10)              # 2 orders x 1 / 10 shares = 0.20 a share
+        self.assertAlmostEqual(tm.net_r(c, 100, 102, 2, True, True), 0.9)
+        self.assertAlmostEqual(tm.net_r(c, 100, 98, 2, True, False), -1.1)
+        c = tm.make_costs(fee_pct=0.1)                             # 0.1 % of 100 and of 102 = 0.202
+        self.assertAlmostEqual(tm.net_r(c, 100, 102, 2, True, True), 0.899)
+        c = tm.make_costs(spread_pct=0.1, slippage_pct=0.05)       # market fills 0.05 + 0.05 = 0.1 % worse
+        self.assertAlmostEqual(tm.net_r(c, 100, 102, 2, True, True), 0.95)    # the entry only, limit target
+        self.assertAlmostEqual(tm.net_r(c, 100, 98, 2, True, False), -1.099)  # in at 100.10, out at 97.902
+
+    def test_net_r_for_a_sell(self):
+        c = tm.make_costs(spread_pct=0.2)                          # in at 99.90
+        self.assertAlmostEqual(tm.net_r(c, 100, 98, 2, False, True), 0.95)
+        self.assertAlmostEqual(tm.net_r(c, 100, 102, 2, False, False), -1.101)  # out at 102.102
+
+    def test_gap_fills(self):
+        on, off = tm.make_costs(gap_fills=True), tm.make_costs(fee_pct=0.1)
+        self.assertEqual(tm.stop_fill(on, 98, 97.5, True), 97.5)
+        self.assertEqual(tm.stop_fill(on, 98, 98.5, True), 98)
+        self.assertEqual(tm.stop_fill(on, 102, 102.5, False), 102.5)
+        self.assertEqual(tm.stop_fill(on, 102, 101.5, False), 102)
+        self.assertEqual(tm.stop_fill(off, 98, 97.5, True), 98)
+
+    def test_a_gap_in_the_replays_and_in_the_history(self):
+        # every bar opens 3 % lower: the stop at 98 fills at 97, 1.5R for a risk of 2
+        pool = [[(0.97, 0.98, 0.96, 0.97)] for _ in range(tm.SESSION_BARS)]
+        m = tm.simulate(pool, 100, 98, 102, 8, 20, replays=5, costs=tm.make_costs(gap_fills=True))
+        self.assertEqual((m["avg_R"], m["net"]["avg_R"], m["net"]["r_at_stop"]), (-1.0, -1.5, -1.5))
+        flat = {"o": 99.5, "h": 100, "l": 99, "c": 99.5}
+        D = [dict(flat) for _ in range(tm.SESSION_BARS)]
+        D[3] = {"o": 100, "h": 101, "l": 100, "c": 101}            # breakout: entry 101, stop 99
+        D[4] = {"o": 98, "h": 98.5, "l": 97, "c": 98}
+        rule = {"or_minutes": 15, "stop_rule": "or_low", "target_r": 1.0}
+        h = tm.history_replay([("2026-10-01", D)], rule, 77, costs=tm.make_costs(gap_fills=True))
+        self.assertEqual((h["trades"][0]["R"], h["trades"][0]["R_net"]), (-1.0, -1.5))
+
+    def test_costs_leave_the_odds_alone_and_lower_the_result(self):
+        plain = machine(replays=2000)
+        doc = machine(replays=2000, costs=tm.make_costs(1, 8, 0.1, 0.05, 0.02, True))
+        net = doc["mc"].pop("net")
+        self.assertEqual(doc["mc"], plain["mc"])
+        self.assertLess(net["avg_R"], plain["mc"]["avg_R"])
+        self.assertLess(net["p_green"], plain["mc"]["p_green"])
+        self.assertLess(net["r_at_target"], 1.0)
+        self.assertLess(net["r_at_stop"], -1.0)
+        self.assertGreater(net["break_even"], 0.5)
+        h = doc["history"]
+        self.assertEqual((h["triggered"], h["avg_R"]), (33, -0.062))
+        self.assertLess(h["net"]["avg_R"], h["avg_R"])
+        for t in h["trades"]:
+            self.assertLess(t["R_net"], t["R"], t)
+
+    def test_a_sell_plan_pays_costs_too(self):
+        p = plan(side="sell", stop=370.04, target=358.32, stop_rule="or_high")
+        doc = machine(p, replays=1000, costs=tm.make_costs(fee_pct=0.1, spread_pct=0.05))
+        self.assertLess(doc["mc"]["net"]["avg_R"], doc["mc"]["avg_R"])
+        for t in doc["history"]["trades"]:
+            self.assertLess(t["R_net"], t["R"], t)
+
+    def test_the_verdict_uses_the_break_even_after_costs(self):
+        mc = {"p_target": 0.30, "p_stop": 0.26, "r_at_target": 1.0, "avg_R": 0.03}
+        self.assertTrue(tm.verdict(mc).startswith("Close to a coin flip"))
+        net = {"avg_R": -0.2, "r_at_target": 0.7, "r_at_stop": -1.3, "break_even": 0.65}
+        self.assertEqual(tm.verdict(dict(mc, net=net)),
+                         "Leans toward the stop: after costs the target has to come first in 65 % of the replays "
+                         "that hit one side; it did in 54 % (target first 30.0 % vs stop first 26.0 %).")
+        self.assertEqual(tm.verdict_notes(dict(mc, net=dict(net, avg_R=0.01))),
+                         ["Average R after costs is +0.010 all the same: the replays that hit neither pull it "
+                          "the other way."])
+        net = dict(net, r_at_target=-0.1, break_even=1.05)
+        self.assertTrue(tm.verdict(dict(mc, net=net)).startswith("The costs are bigger than the target"))
+
+    def test_settings_are_checked(self):
+        for kw, words in ((dict(fee_pct=-1), "0 or more"), (dict(spread_pct=float("nan")), "0 or more"),
+                          (dict(slippage_pct=50), "in percent"), (dict(fee_per_order=1), "--shares"),
+                          (dict(fee_per_order=1, shares=0), "more than 0")):
+            with self.assertRaises(tm.TMError, msg=kw) as cm:
+                tm.make_costs(**kw)
+            self.assertIn(words, str(cm.exception), kw)
+
+    def test_the_flags_end_to_end(self):
+        argv = ["run", "--symbol", "TSLA", "--date", "2026-10-19", "--entry", "364.18", "--stop", "358.32",
+                "--target", "370.04", "--entry-time", "10:15 AM", "--offline", TSLA, "--now", NOW, "--replays", "500",
+                "--fee-per-order", "1", "--shares", "8", "--fee-pct", "0.1", "--spread-pct", "0.05",
+                "--slippage-pct", "0.02", "--gap-fills"]
+        code, text, err = run(argv)
+        self.assertEqual(code, 0, err)
+        self.assertIn("After costs (1 an order on 8 shares, 0.1 % of the amount an order, 0.05 % spread, "
+                      "0.02 % slippage, gaps fill beyond the stop):", text)
+        self.assertIn("after costs the target has to come first", text)
+        self.assertNotIn("profit", text)
+        code, text, _ = run(argv + ["--json"])
+        self.assertEqual(json.loads(text)["costs"], {"fee_per_order": 1.0, "shares": 8.0, "fee_pct": 0.1,
+                                                     "spread_pct": 0.05, "slippage_pct": 0.02, "gap_fills": True})
+        code, _, err = run(["run", "--fee-per-order", "1"])
+        self.assertEqual(code, 1)
+        self.assertIn("--shares", err)
+
+
 class Network(unittest.TestCase):
     def setUp(self):
         self.calls, self.sleeps = [], []
