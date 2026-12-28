@@ -76,7 +76,8 @@ or in the `SEC_USER_AGENT` environment variable.
 ## How to use it
 
 Everything lands in a `trader/` folder in your project, and each skill reads
-what the last one wrote:
+what the last one wrote. It holds your account and your decisions, so this
+repo's `.gitignore` keeps it out of git; do the same in your own project:
 
 ```
 scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
@@ -137,6 +138,7 @@ python3 trader-timemachine/timemachine.py run --write                  # 10,000 
 python3 trader-budget/size.py --write                                  # -> trader/orders.json
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
+python3 trader-broker/journal.py show                                  # paper trades: gains, losses, rules
 python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
 python3 trader-alerts/alerts.py check                                  # rings what hit, once
 python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
@@ -206,7 +208,7 @@ trader-exit/        SKILL.md, exit.py
 trader-timemachine/ SKILL.md, timemachine.py
 trader-risk/        SKILL.md, check.py
 trader-budget/      SKILL.md, size.py, config.example.json, targets.example.json
-trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
+trader-broker/      SKILL.md, ticket.py, journal.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
