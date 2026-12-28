@@ -143,7 +143,7 @@ Il ne place jamais d'ordre, ne dimensionne jamais une position, ne fixe jamais l
 stop (c'est le rôle de `/trader-exit`), ne déplace jamais le niveau après coup, et
 ne compte jamais une bougie qui n'est pas close. Il ne lance jamais
 `/trader-broker` depuis une surveillance en arrière-plan : personne n'est là pour
-dire `yes`.
+dire « oui ».
 
 ## Sécurité
 
@@ -152,8 +152,8 @@ dire `yes`.
 - Paper trading (simulation) par défaut (`"paper": true`). Passer en réel est la décision de
   l'utilisateur, dans sa propre config.
 - Rien dans ce pack ne place d'ordre sauf trader-broker, et seulement quand les trois conditions
-  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un `yes`
-  explicite (en anglais, l'outil ne reconnaît pas « oui ») pour cet ordre précis dans le chat, et
+  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un « oui »
+  explicite pour cet ordre précis dans le chat, et
   l'utilisateur a cliqué sur Allow once sur la carte de Claude parce que l'outil d'ordre est réglé
   sur "Needs approval" (Customize > Connectors > tool permissions). Ne réglez jamais un outil
   d'ordre sur "Always allow".

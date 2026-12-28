@@ -42,7 +42,7 @@ python3 "${CLAUDE_SKILL_DIR}/ticket.py" log
 ```
 
 `ticket.py` never talks to a broker. It renders tickets, checks that a reply
-is a real yes for that order, builds the flatten ticket, and keeps the log in
+is a real yes for that order (a plain French "oui" counts too), builds the flatten ticket, and keeps the log in
 `trader/state/broker.json`. `--now "2026-10-19 10:15"` pins the clock (New York time).
 
 ## What it reads and writes

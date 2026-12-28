@@ -130,7 +130,7 @@ date de plusieurs semaines, c'est donc une raison de regarder un graphique, pas
 une configuration. `/trader-scanner` et `/trader-entry` décident s'il y a un
 trade aujourd'hui ; ensuite des actions seulement (la config a
 `allow_options: false`), dimensionnées par `/trader-budget`, contrôlées par
-`/trader-risk`, placées par `/trader-broker` seulement après son `yes`.
+`/trader-risk`, placées par `/trader-broker` seulement après son « oui ».
 
 ## Le Sénat : la procédure manuelle
 
@@ -166,7 +166,7 @@ ce skill ne coche rien et ne l'automatise pas. La procédure :
 - Paper trading (simulation) par défaut (`"paper": true` dans
   `trader/config.json`).
 - Rien ne place d'ordre sauf `/trader-broker`, et seulement après que
-  `/trader-risk` a validé l'ordre ET que l'utilisateur a tapé un `yes` explicite
+  `/trader-risk` a validé l'ordre ET que l'utilisateur a tapé un « oui » explicite
   pour cet ordre dans le chat, ET que l'outil du courtier est réglé sur "Needs
   approval" dans Claude (Customize > Connectors > tool permissions) pour que la
   carte "Allow once / Deny" de Claude apparaisse aussi. Jamais "Always allow"

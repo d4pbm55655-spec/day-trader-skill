@@ -54,6 +54,24 @@ class ExplicitYes(unittest.TestCase):
                   "yes, wait", "yes if it is under 340"):
             self.assertFalse(self.yes(r), r)
 
+    def test_a_french_yes_counts(self):
+        for r in ("oui", "Oui.", "OUI !", "oui, place l'ordre", "oui, place l\u2019ordre", "oui ach\u00e8te",
+                  "oui AAPL", "oui 1 250 $", "oui 1\u00a0250 $", "oui 1250 dollars de AAPL",
+                  "oui, je confirme", "oui vas-y"):
+            self.assertTrue(self.yes(r), r)
+        for r in ("oui 8 TSLA", "oui 358,32", "oui 8 actions"):
+            self.assertTrue(self.yes(r, tsla(), ["TSLA"]), r)
+
+    def test_a_french_doubt_batch_or_mismatch_does_not(self):
+        for r in ("oui mais attends", "oui si \u00e7a baisse", "oui, toutes", "oui \u00e0 tout", "oui les deux",
+                  "oui plus tard", "oui demain", "oui?", "oui AXP", "oui 1000", "oui 1250 ou 1000",
+                  "oui 1250 1000", "oui 1250 \u20ac", "oui vends", "oui enfin bof", "oui \U0001f44e",
+                  "ouais", "ok", "d'accord", "vas-y", "non", "pas oui", "je dis oui",
+                  "yes mais attends", "yes si \u00e7a baisse", "yes, toutes", "yes arr\u00eate", "yes non",
+                  "yes don\u2019t"):
+            self.assertFalse(self.yes(r), r)
+        self.assertFalse(self.yes("oui 9 TSLA", tsla(), ["TSLA"]))
+
     def test_amount_must_match_this_order(self):
         sell = {"symbol": "KO", "side": "sell", "qty": "3", "type": "market", "time_in_force": "day"}
         self.assertTrue(self.yes("yes sell 3 KO", sell))

@@ -65,9 +65,8 @@ scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker
 
 ## À savoir en français
 
-- **Pour approuver un ordre, tapez `yes` tout seul, pas « oui ».** L'outil
-  `ticket.py` ne reconnaît que l'anglais. Il ne comprend pas non plus un doute écrit
-  en français : « yes mais attends » serait accepté comme un accord.
+- **Pour approuver un ordre, tapez « oui » tout seul** (`yes` marche aussi). Un doute, une
+  condition ou plusieurs ordres à la fois (« oui mais attends », « oui à tout ») sont refusés.
 - **Les outils affichent leurs messages en anglais.** Claude vous les explique en
   français.
 - **Les prix s'écrivent avec un point** dans les commandes : `364.18`, pas `364,18`.
@@ -80,7 +79,7 @@ perdent de l'argent. Vous pouvez en perdre. En cas de besoin, parlez à un
 professionnel agréé.
 
 **Aucun ordre ne part sans votre accord.** Seul `/trader-broker` peut mener à un ordre,
-après un PASS de `/trader-risk`, votre `yes` pour cet ordre précis et votre clic sur
+après un PASS de `/trader-risk`, votre « oui » pour cet ordre précis et votre clic sur
 "Allow once". Réglez l'outil d'ordre sur "Needs approval", jamais sur "Always allow".
 
 **La simulation d'abord.** `"paper": true` est le réglage par défaut. Vos clés de

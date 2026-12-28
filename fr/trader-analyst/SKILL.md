@@ -138,4 +138,4 @@ données de la SEC s'arrêtaient au 2026-04-03 alors que le 10-Q du 2026-07-03
 
 Outil pédagogique, pas un conseil financier. Ce skill ne fait que lire des
 dépôts. Rien ne place d'ordre sauf `/trader-broker`, après que `/trader-risk` a
-validé l'ordre et que l'utilisateur a tapé un `yes` explicite pour cet ordre.
+validé l'ordre et que l'utilisateur a tapé un « oui » explicite pour cet ordre.

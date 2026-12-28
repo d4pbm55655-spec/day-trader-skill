@@ -217,8 +217,8 @@ qu'une configuration fonctionne.
 - Paper trading (simulation) par défaut (`"paper": true`). Passer en réel est la décision de
   l'utilisateur, dans sa propre config.
 - Rien dans ce pack ne place d'ordre sauf trader-broker, et seulement quand les trois conditions
-  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un `yes`
-  explicite (en anglais, l'outil ne reconnaît pas « oui ») pour cet ordre précis dans le chat, et
+  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un « oui »
+  explicite pour cet ordre précis dans le chat, et
   l'utilisateur a cliqué sur Allow once sur la carte de Claude parce que l'outil d'ordre est réglé
   sur "Needs approval" (Customize > Connectors > tool permissions). Ne réglez jamais un outil
   d'ordre sur "Always allow".

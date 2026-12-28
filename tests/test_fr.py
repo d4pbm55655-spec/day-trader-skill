@@ -57,7 +57,7 @@ class French(unittest.TestCase):
             _, fr = self.pair(s)[1]
             low = " ".join(fr.split())
             self.assertIn("pas un conseil financier", low, s)
-            self.assertIn("`yes` explicite", low, s)
+            self.assertIn("« oui » explicite", low, s)
 
     def test_installed_as_documented_every_tool_runs(self):
         with tempfile.TemporaryDirectory() as home:

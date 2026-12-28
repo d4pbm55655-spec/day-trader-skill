@@ -114,5 +114,5 @@ ticker n'a aucune nouvelle, dites-le plutôt que de remplir le briefing.
 
 Outil pédagogique, pas un conseil financier. Ce skill ne fait que lire et
 rapporter. Rien ne place d'ordre sauf `/trader-broker`, après que
-`/trader-risk` a validé l'ordre et que l'utilisateur a tapé un `yes` explicite
+`/trader-risk` a validé l'ordre et que l'utilisateur a tapé un « oui » explicite
 pour cet ordre.

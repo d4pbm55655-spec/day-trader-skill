@@ -21,7 +21,7 @@ argument-hint: "[chemin vers orders.json]"
 Le Gestionnaire de risque est la barrière entre une proposition et le courtier.
 Chaque ordre écrit par trader-budget ou par le `flatten` de trader-broker passe
 par lui. Un BLOCK est définitif pour cet ordre : il ne va pas à l'utilisateur pour
-un `yes`, et il ne va pas au courtier. La plupart des gens qui font du day trading
+un « oui », et il ne va pas au courtier. La plupart des gens qui font du day trading
 perdent de l'argent. Ces limites gardent petites chaque perte et les pertes de
 chaque journée. Elles ne rendent pas un trade gagnant.
 
@@ -159,7 +159,7 @@ même après la limite d'entrée de 15:30 : c'est une sortie.
 ## Règles
 
 - Un PASS veut seulement dire que l'ordre peut être montré à l'utilisateur. Ce
-  n'est pas un `yes`.
+  n'est pas un « oui ».
 - Chaque chiffre vient de la config, de l'ordre, du portefeuille, des prix ou du
   journal du courtier.
 - Les prix gratuits de Yahoo sont non officiels et peuvent être en retard ; le prix
@@ -170,7 +170,7 @@ même après la limite d'entrée de 15:30 : c'est une sortie.
 
 Il ne place jamais d'ordre, ne modifie jamais un ordre pour le faire passer,
 n'assouplit jamais une limite, ne bloque jamais une vente qui ne fait que sortir
-l'utilisateur, et ne prend jamais un PASS pour le `yes` de l'utilisateur.
+l'utilisateur, et ne prend jamais un PASS pour le « oui » de l'utilisateur.
 
 ## Sécurité
 
@@ -179,8 +179,8 @@ l'utilisateur, et ne prend jamais un PASS pour le `yes` de l'utilisateur.
 - Paper trading (simulation) par défaut (`"paper": true`). Passer en réel est la décision de
   l'utilisateur, dans sa propre config.
 - Rien dans ce pack ne place d'ordre sauf trader-broker, et seulement quand les trois conditions
-  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un `yes`
-  explicite (en anglais, l'outil ne reconnaît pas « oui ») pour cet ordre précis dans le chat, et
+  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un « oui »
+  explicite pour cet ordre précis dans le chat, et
   l'utilisateur a cliqué sur Allow once sur la carte de Claude parce que l'outil d'ordre est réglé
   sur "Needs approval" (Customize > Connectors > tool permissions). Ne réglez jamais un outil
   d'ordre sur "Always allow".

@@ -40,6 +40,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 ALPACA_FIELDS = ("symbol", "side", "qty", "notional", "type", "time_in_force", "limit_price",
                  "stop_price", "trail_price", "trail_percent", "extended_hours", "client_order_id",
@@ -52,7 +53,18 @@ TIF_WORDS = {"day": "good for today", "gtc": "good until canceled", "opg": "at t
 YES_WORDS = ("yes", "y")
 BATCH_WORDS = {"all", "every", "everything", "rest", "remaining", "them", "both", "batch", "each"}
 DOUBT_WORDS = {"no", "not", "dont", "don't", "wait", "cancel", "stop", "but", "maybe", "later",
-               "hold", "unless", "if"}
+               "hold", "unless", "if",
+               # the same doubts in French, accents removed
+               "non", "ne", "pas", "mais", "attends", "attendez", "attendre", "annule", "annuler",
+               "annulez", "arrete", "arretez", "si", "sauf", "tard", "demain", "peut", "sinon"}
+BATCH_WORDS_FR = {"tout", "tous", "toute", "toutes", "les", "deux", "reste", "chaque", "chacun", "chacune"}
+# A French yes fails closed: every word after "oui" must be one of these, or this order's symbol.
+OUI_WORDS = {"oui", "je", "j", "confirme", "valide", "approuve", "accepte", "d", "accord", "vas", "y",
+             "allez", "place", "placer", "placez", "passe", "passer", "passez", "envoie", "envoyer",
+             "envoyez", "l", "le", "la", "cet", "cette", "ordre", "de", "a", "pour", "action", "actions",
+             "titre", "titres", "dollar", "dollars", "svp", "merci"}
+OUI_SIDE_WORDS = {"buy": {"achat", "achete", "acheter", "achetez"},
+                  "sell": {"vente", "vends", "vendre", "vendez"}}
 
 
 class TicketError(Exception):
@@ -268,17 +280,44 @@ def amount_numbers(order):
     return nums
 
 
+def fold(text):
+    """Plain apostrophes (phones type curly ones) and no accents, so word checks see every spelling."""
+    text = unicodedata.normalize("NFKD", text.replace("\u2019", "'").replace("\u02bc", "'"))
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def parse_oui(raw, order):
+    """The extra checks for a French yes. Returns (why it is refused or None, reply with plain numbers)."""
+    words = set(re.findall(r"[a-z]+", raw.lower()))
+    if BATCH_WORDS_FR & words:
+        return "a yes covers one order at a time, not a batch", raw
+    if DOUBT_WORDS & words:
+        return "the reply has a condition or a doubt in it; ask again", raw
+    symbol = set(re.findall(r"[a-z]+", str(order.get("symbol", "")).lower()))
+    side = OUI_SIDE_WORDS.get(str(order.get("side", "")).lower(), set())
+    unknown = words - OUI_WORDS - side - symbol
+    if unknown or re.search(r"[^A-Za-z0-9\s.,!$'\-]", raw):
+        return "after \"oui\", only this order may be named; reply \"oui\" alone", raw
+    raw = re.sub(r"(?<=\d)\s(?=\d{3}(?!\d))", "", raw)              # 1 250 -> 1250
+    return None, re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))", ".", raw)      # 358,32 -> 358.32
+
+
 def parse_yes(reply, order, batch_symbols=()):
     """Is this reply an explicit yes for THIS one order? Returns (ok, why)."""
-    raw = (reply or "").strip()
+    raw = fold(reply or "").strip()
     if not raw:
         return False, "the reply is empty"
     if "?" in raw:
         return False, "the reply is a question, not a yes"
     words = re.findall(r"[a-z']+", raw.lower())
-    if not words or words[0] not in YES_WORDS:
-        return False, "only a reply that starts with \"yes\" counts (not ok, sure, go, do it)"
-    if BATCH_WORDS & set(words):
+    french = bool(words) and words[0] == "oui"
+    if not french and (not words or words[0] not in YES_WORDS):
+        return False, "only a reply that starts with \"yes\" or \"oui\" counts (not ok, sure, go, do it)"
+    if french:
+        why, raw = parse_oui(raw, order)
+        if why:
+            return False, why
+    if (BATCH_WORDS | (BATCH_WORDS_FR - {"les"})) & set(words):
         return False, "a yes covers one order at a time, not a batch"
     if DOUBT_WORDS & set(words[1:]):
         return False, "the reply has a condition or a doubt in it; ask again"
@@ -291,7 +330,8 @@ def parse_yes(reply, order, batch_symbols=()):
     nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", raw)]
     if nums:
         want = amount_numbers(order)
-        if not any(abs(n - w) < 0.005 for n in nums for w in want):
+        matched = [any(abs(n - w) < 0.005 for w in want) for n in nums]
+        if not (all(matched) if french else any(matched)):
             return False, "the reply says %s, but this order is %s" % (
                 ", ".join(_str_num(n) for n in nums), plain(order))
     return True, "explicit yes for %s" % plain(order)
@@ -373,7 +413,7 @@ def render(order, idx, total, cfg, risk, state, today):
             lines.append("  Alpaca places the entry, then the stop-loss and the take-profit as two orders")
             lines.append("  that cancel each other: when one fills, the other is canceled.")
     if ready:
-        lines.append("  Reply \"yes\" to place this one order, or \"no\" to skip it.")
+        lines.append("  Reply \"yes\" (or \"oui\") to place this one order, or \"no\" to skip it.")
         if broker != "ibkr":
             lines.append("  Claude's own card then asks again: Allow once places it, Deny stops it.")
     return "\n".join(lines), ready

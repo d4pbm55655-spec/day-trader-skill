@@ -2,9 +2,9 @@
 name: trader-broker
 description: >-
   Exécuteur d'ordres. Envoie les ordres approuvés à votre courtier, en paper
-  trading (simulation) par défaut, jamais sans votre `yes`. Montre chaque ordre
+  trading (simulation) par défaut, jamais sans votre « oui ». Montre chaque ordre
   comme un ticket clair (stop-loss, take-profit et perte maximale au stop) avec
-  le JSON exact pour place_stock_order d'Alpaca, enregistre votre `yes` mot pour
+  le JSON exact pour place_stock_order d'Alpaca, enregistre votre « oui » mot pour
   mot, puis la carte Allow once / Deny de Claude redemande. Prépare la vente qui
   ferme un day trade à l'heure limite et enregistre les exécutions. Couvre
   l'installation du serveur MCP officiel d'Alpaca et le connecteur Interactive
@@ -23,20 +23,19 @@ barrières distinctes, à chaque fois, pour chaque ordre :
 
 1. **trader-risk a validé cet ordre exact aujourd'hui** (reconnu par son
    empreinte).
-2. **L'utilisateur a tapé un `yes` explicite pour cet ordre précis** dans le
+2. **L'utilisateur a tapé un « oui » explicite pour cet ordre précis** dans le
    chat.
 3. **L'utilisateur a cliqué sur Allow once** sur la carte d'autorisation de
    Claude, qui apparaît parce que l'outil d'ordre est réglé sur "Needs approval".
 
-Deux accords de l'utilisateur, un PASS des règles. Pas de `yes`, pas d'ordre.
+Deux accords de l'utilisateur, un PASS des règles. Pas de « oui », pas d'ordre.
 
-**Le mot à taper est `yes`, en anglais.** `ticket.py` ne reconnaît que `yes` (ou
-`y`) : « oui » n'est pas enregistré. Ses contrôles des doutes et des lots (but,
-wait, all...) sont eux aussi en anglais seulement : il accepterait « yes mais
-attends ». Demandez donc un `yes` seul, sans rien d'autre en français. Si la
-réponse contient un doute, une condition ou un lot en français (mais, attends,
-si, sauf, plus tard, tous...), ne lancez pas `approve` : reposez la question. Ne
-traduisez jamais « oui » en `yes` à la place de l'utilisateur.
+**« oui » et `yes` comptent tous les deux.** Le mieux est « oui » seul. Après « oui »,
+`ticket.py` n'accepte que quelques mots simples (« oui, place l'ordre »), le symbole et un
+montant de cet ordre ; tout doute, toute condition, tout lot ou tout mot inconnu est refusé.
+Ce filtre ne remplace pas votre lecture : si la réponse contient une hésitation, quelle que
+soit la langue, ne lancez pas `approve` et reposez la question. Ne raccourcissez jamais une
+réponse pour la faire accepter.
 
 `${CLAUDE_SKILL_DIR}` désigne le dossier de ce skill (là où se trouve ce SKILL.md).
 Répondez à l'utilisateur en français. Les outils Python affichent leurs messages en
@@ -53,7 +52,7 @@ python3 "${CLAUDE_SKILL_DIR}/ticket.py" log
 ```
 
 `ticket.py` ne parle jamais à un courtier. Il affiche les tickets, vérifie
-qu'une réponse est un vrai `yes` pour cet ordre, prépare le ticket de clôture et
+qu'une réponse est un vrai « oui » pour cet ordre, prépare le ticket de clôture et
 tient le journal dans `trader/state/broker.json`. `--now "2026-10-19 10:15"` fixe
 l'horloge (heure de New York).
 
@@ -158,14 +157,14 @@ Needs approval ses outils qui préparent des ordres.
 
 1. `ticket.py show`. Seuls les tickets READY vont à l'utilisateur. Un ticket NOT
    READY ou BLOCKED retourne à `/trader-risk`.
-2. Montrez UN ticket et demandez : « Placer cet ordre ? Réponds `yes` (en
-   anglais) pour accepter, ou `no`. » Un ordre par question. Ne proposez jamais
+2. Montrez UN ticket et demandez : « Placer cet ordre ? Réponds « oui » pour
+   accepter, ou « non ». » Un ordre par question. Ne proposez jamais
    « oui à tout ».
 3. Lancez `ticket.py approve --index N --reply "<la réponse de l'utilisateur, mot pour mot>"`.
-   S'il affiche "Not recorded", la réponse n'était pas un `yes` explicite pour
-   cet ordre (par exemple « oui », "sure", "yes to all", ou un `yes` qui nomme
+   S'il affiche "Not recorded", la réponse n'était pas un « oui » explicite pour
+   cet ordre (par exemple « ok », « vas-y », « oui à tout », ou un « oui » qui nomme
    une autre action ou un autre montant). Redemandez. Ne transformez jamais
-   vous-même une réponse en `yes`.
+   vous-même une réponse en « oui ».
 4. Seulement après "Recorded your yes", appelez `place_stock_order` avec
    exactement le JSON affiché par le ticket. La carte de Claude apparaît : Allow
    once ou Deny.
@@ -173,7 +172,7 @@ Needs approval ses outils qui préparent des ordres.
    --broker-id <id> --filled-qty Q --filled-price P` (l'exécution lue dans la
    réponse ou dans `get_open_position`), ou `--status denied`, ou `--status
    failed` avec `--note`. Un ordre échoué n'est pas retenté sans un nouveau
-   contrôle et un nouveau `yes`. Le journal garde la perte maximale de l'entrée
+   contrôle et un nouveau « oui ». Le journal garde la perte maximale de l'entrée
    pour la limite quotidienne de trader-risk.
 
 ## Étapes : pendant le trade, et sortie avant la clôture
@@ -190,7 +189,7 @@ Needs approval ses outils qui préparent des ordres.
   3. `/trader-risk`. Une vente qui ne fait que fermer ce que l'utilisateur
      détient n'est jamais bloquée par les limites du jour ni par la fenêtre
      d'entrée.
-  4. `ticket.py show`, puis le `yes` de l'utilisateur pour cet ordre précis,
+  4. `ticket.py show`, puis le « oui » de l'utilisateur pour cet ordre précis,
      comme plus haut.
   5. Le stop-loss et le take-profit du bracket retiennent encore ces actions,
      donc Alpaca refuse une nouvelle vente tant qu'ils ne sont pas annulés :
@@ -213,7 +212,7 @@ ORDER 1 of 1, PAPER account, Alpaca
      "order_class": "bracket", "take_profit_limit_price": "370.04", "stop_loss_stop_price": "358.32"}
 ```
 
-L'utilisateur répond "yes". Claude l'enregistre, appelle `place_stock_order`, et
+L'utilisateur répond « oui ». Claude l'enregistre, appelle `place_stock_order`, et
 la carte affiche "Claude wants to use Place stock order" avec ce JSON et deux
 boutons : Allow once, Deny. Allow once l'envoie au compte paper. Le `why` et le
 plan restent dans le fichier ; ils ne sont jamais envoyés.
@@ -221,9 +220,9 @@ plan restent dans le fichier ; ils ne sont jamais envoyés.
 ## Ce qu'il ne fait jamais
 
 - Il ne place jamais un ordre sans les trois barrières, et jamais deux ordres
-  sur un seul `yes`.
+  sur un seul « oui ».
 - Il ne place jamais d'ordre depuis une tâche planifiée ou en arrière-plan :
-  personne n'est là pour dire `yes`.
+  personne n'est là pour dire « oui ».
 - Il ne demande, ne lit, ne stocke et ne répète jamais de clés API ni de mots de
   passe.
 - Il ne passe jamais `ALPACA_PAPER_TRADE` ou `"paper"` en réel. L'utilisateur le
@@ -240,8 +239,8 @@ plan restent dans le fichier ; ils ne sont jamais envoyés.
 - Paper trading (simulation) par défaut (`"paper": true`). Passer en réel est la décision de
   l'utilisateur, dans sa propre config.
 - Rien dans ce pack ne place d'ordre sauf trader-broker, et seulement quand les trois conditions
-  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un `yes`
-  explicite (en anglais, l'outil ne reconnaît pas « oui ») pour cet ordre précis dans le chat, et
+  sont réunies : trader-risk a validé cet ordre exact aujourd'hui, l'utilisateur a tapé un « oui »
+  explicite pour cet ordre précis dans le chat, et
   l'utilisateur a cliqué sur Allow once sur la carte de Claude parce que l'outil d'ordre est réglé
   sur "Needs approval" (Customize > Connectors > tool permissions). Ne réglez jamais un outil
   d'ordre sur "Always allow".
