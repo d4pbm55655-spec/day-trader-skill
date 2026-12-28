@@ -8,11 +8,12 @@ description: >-
   for word, then Claude's own Allow once / Deny card asks again. Builds the
   sell ticket that closes a day trade by your flat-by time, records fills,
   and logs each trade's max loss so trader-risk can hold the daily limit.
+  Keeps a journal of paper trades: gains, losses and rules kept or broken.
   Covers setting up Alpaca's official MCP server in Claude Desktop (paper by
   default, keys in env vars, never in chat), the Interactive Brokers
   connector, and setting order tools to "Needs approval". Use when the user
   says "place the order", "buy it", "execute", "send it to my broker",
-  "close my position", "flatten", "get me out", "connect Alpaca", "set up
+  "close my position", "flatten", "get me out", "show my journal", "connect Alpaca", "set up
   paper trading", or after /trader-risk passes.
 argument-hint: "[order number]"
 ---
@@ -39,6 +40,8 @@ python3 "${CLAUDE_SKILL_DIR}/ticket.py" result --index 1 --status placed --broke
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" fill --symbol TSLA --side sell --qty 8 --price 370.04
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" flatten --symbol TSLA --qty 8
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" log
+python3 "${CLAUDE_SKILL_DIR}/journal.py" show                    # gains, losses and rules, trade by trade
+python3 "${CLAUDE_SKILL_DIR}/journal.py" note --id TSLA-2026-10-19 --text "waited for the retest"
 ```
 
 `ticket.py` never talks to a broker. It renders tickets, checks that a reply
@@ -54,6 +57,10 @@ is a real yes for that order, builds the flatten ticket, and keeps the log in
 | `trader/state/broker.json` | every yes, no, placed, failed and filled, with each entry's max loss |
 | `trader/portfolio.json` | cash and shares, updated by `fill` and by `result --filled-qty` |
 | `trader/plan.json` | the flat-by time for `flatten` |
+| `trader/journal.json` | the paper trades, their rules and your notes (`journal.py` writes it) |
+
+`trader/` holds the user's account and decisions. In a git repository, add
+`trader/` to `.gitignore` before the first commit (this repo's already has it).
 
 ## Setup A: Alpaca (official MCP server, Claude Desktop)
 
@@ -170,6 +177,28 @@ that draft orders to Needs approval too.
      Alpaca rejects a new sell until they are canceled: `get_orders` (status
      open, nested true) shows them; `cancel_order_by_id` each one (Needs
      approval). Then `place_stock_order` with the ticket, then `result`.
+
+## Steps: the journal
+
+`journal.py show` reads the log and shows each paper trade: what it made or
+lost, and whether it kept the user's rules. It changes nothing in the log.
+
+1. Make sure every fill is recorded, the closing sells too (`ticket.py fill`).
+   A trade with no closing sell shows as open.
+2. Run `journal.py show` (`--since 2026-10-01` for a period). Report the net,
+   then the broken rules, then what the user could not see from the net alone:
+   a win that broke a rule is still a broken rule.
+3. If the user says why they took a trade or what they learned, save their
+   words with `journal.py note`. Never write a note they did not say.
+
+Seven rules are judged from `trader/config.json`: yes, stop, max loss, daily
+loss, trades, window and flat. UNKNOWN means the log cannot tell, for example a
+buy recorded with `fill` that never had a ticket. Say so, never guess. A limit
+that is off (`null` or 0) is not judged. Each trade keeps the limits it was
+first judged by. Live trades are left out, and so are fees and taxes.
+
+`fill` stamps a trade with today's date: for an older fill, pass `--date`. The
+flat rule only checks that the trade closed the day it opened, not the minute.
 
 ## Example: the reel
 
